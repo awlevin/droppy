@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/$1" }],
+  "functions": {
+    "api/**/*.ts": { "maxDuration": 60, "includeFiles": "public/**" }
+  },
+  "crons": [{ "path": "/v1/admin/prune", "schedule": "23 9 * * *" }]
+}

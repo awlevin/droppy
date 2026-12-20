@@ -120,6 +120,11 @@ public actor DroppyStore {
                   trip.start.latitude, trip.start.longitude])
     }
 
+    /// Sets the start point once the first GPS fix arrives.
+    public func updateTripStart(id: UUID, start: Coordinate) throws {
+        try db.run("UPDATE trips SET start_lat = ?, start_lon = ? WHERE id = ?", [start.latitude, start.longitude, id])
+    }
+
     public func updateTrip(id: UUID, destination: String?, stats: TripStats) throws {
         try db.run("""
             UPDATE trips SET destination = ?, distance_m = ?, offline_s = ?, drops = ?,

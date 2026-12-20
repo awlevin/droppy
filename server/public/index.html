@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Droppy coverage map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+  html, body, #map { height: 100%; margin: 0; }
+  body { font: 14px system-ui, sans-serif; }
+  .panel { position: absolute; z-index: 1000; top: 10px; right: 10px; background: #fff; padding: 8px 10px;
+           border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  .panel select { font: inherit; }
+  .legend span { display: inline-block; width: 12px; height: 12px; margin: 0 4px 0 10px; vertical-align: -1px; border-radius: 2px; }
+  #status { margin-top: 6px; color: #555; }
+  .cells { image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+  <label>Carrier
+    <select id="carrier">
+      <option value="verizon">Verizon</option><option value="att">AT&amp;T</option>
+      <option value="tmobile">T-Mobile</option><option value="uscellular">UScellular</option>
+      <option value="other">Other</option>
+    </select>
+  </label>
+  <div class="legend"><span style="background:#2e9d4f"></span>good<span style="background:#f0a020"></span>spotty<span style="background:#d93025"></span>dead<span style="background:#bbb"></span>unknown</div>
+  <div id="status"></div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+// Coverage model from docs/API.md (no own-phone evidence on the web).
+const PRIOR = { null: [1.0, 1.0], 0: [0.4, 1.6], 1: [1.2, 0.8], 2: [1.8, 0.2], 3: [1.9, 0.1] };
+const COLORS = { good: [46, 157, 79], spotty: [240, 160, 32], dead: [217, 48, 37], unknown: [187, 187, 187] };
+const B32 = '0123456789bcdefghjkmnpqrstuvwxyz';
+const MIN_ZOOM = 11, DLAT = 180 / 4096, DLON = 360 / 8192;
+
+function classify(fcc, ev) {
+  const passes = ev ? ev[1] : 0, ok = ev ? ev[2] : 0, rtt = ev ? ev[3] : null;
+  if (fcc === null && passes < 0.5) return { cls: 'unknown', p: null };
+  const [a, b] = PRIOR[fcc];
+  const p = (a + ok) / (a + b + passes);
+  const cls = p < 0.35 ? 'dead' : (p < 0.70 || (rtt !== null && rtt > 1500)) ? 'spotty' : 'good';
+  return { cls, p };
+}
+
+function encode(lat, lon, len) {
+  let latR = [-90, 90], lonR = [-180, 180], out = '', even = true, ch = 0, n = 0;
+  while (out.length < len) {
+    const r = even ? lonR : latR, v = even ? lon : lat, mid = (r[0] + r[1]) / 2;
+    if (v >= mid) { ch = ch * 2 + 1; r[0] = mid; } else { ch *= 2; r[1] = mid; }
+    even = !even;
+    if (++n === 5) { out += B32[ch]; ch = 0; n = 0; }
+  }
+  return out;
+}
+
+function bounds(hash) {
+  let latR = [-90, 90], lonR = [-180, 180], even = true;
+  for (const c of hash) {
+    const v = B32.indexOf(c);
+    for (let m = 16; m; m >>= 1) {
+      const r = even ? lonR : latR, mid = (r[0] + r[1]) / 2;
+      if (v & m) r[0] = mid; else r[1] = mid;
+      even = !even;
+    }
+  }
+  return { s: latR[0], n: latR[1], w: lonR[0], e: lonR[1] };
+}
+
+// Pixel position of each cell index inside a tile's 32x32 grid.
+const CELL_XY = Array.from({ length: 1024 }, (_, i) => {
+  const b = bounds('s0000' + B32[i >> 5] + B32[i & 31]), t = bounds('s0000');
+  return [Math.round((b.w - t.w) / (b.e - b.w)), Math.round((t.n - b.n) / (b.n - b.s))];
+});
+
+const map = L.map('map').setView([39.0, -105.5], 7);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18, attribution: '&copy; OpenStreetMap contributors',
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+const cache = new Map(); // "carrier/tile" -> tile JSON
+const carrierEl = document.getElementById('carrier'), statusEl = document.getElementById('status');
+
+function fccLevel(bits, i) { return bits ? (bits[i >> 2] >> ((i & 3) * 2)) & 3 : null; }
+
+function tileImage(t) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const ctx = canvas.getContext('2d'), img = ctx.createImageData(32, 32);
+  const bits = t.fcc ? Uint8Array.from(atob(t.fcc), (c) => c.charCodeAt(0)) : null;
+  const ev = new Map(t.cells.map((c) => [B32.indexOf(c[0][0]) << 5 | B32.indexOf(c[0][1]), c]));
+  for (let i = 0; i < 1024; i++) {
+    const { cls } = classify(fccLevel(bits, i), ev.get(i));
+    const [x, y] = CELL_XY[i], o = (y * 32 + x) * 4, rgb = COLORS[cls];
+    img.data.set([...rgb, cls === 'unknown' ? 60 : 255], o);
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL();
+}
+
+function visibleTiles() {
+  const b = map.getBounds(), out = [];
+  for (let i = Math.floor((b.getSouth() + 90) / DLAT); i <= Math.floor((b.getNorth() + 90) / DLAT); i++)
+    for (let j = Math.floor((b.getWest() + 180) / DLON); j <= Math.floor((b.getEast() + 180) / DLON); j++)
+      out.push(encode(-90 + (i + 0.5) * DLAT, -180 + (j + 0.5) * DLON, 5));
+  return out;
+}
+
+let generation = 0;
+async function refresh() {
+  const gen = ++generation, carrier = carrierEl.value;
+  layer.clearLayers();
+  if (map.getZoom() < MIN_ZOOM) { statusEl.textContent = `Zoom in to ${MIN_ZOOM}+ to load coverage`; return; }
+  const tiles = visibleTiles().slice(0, 640);
+  const missing = tiles.filter((t) => !cache.has(carrier + '/' + t));
+  statusEl.textContent = missing.length ? `Loading ${missing.length} tiles...` : '';
+  for (let k = 0; k < missing.length; k += 64) {
+    const res = await fetch(`/v1/tiles?carrier=${carrier}&ids=${missing.slice(k, k + 64).join(',')}`);
+    if (!res.ok) { statusEl.textContent = `Error ${res.status}`; return; }
+    for (const t of (await res.json()).tiles) cache.set(carrier + '/' + t.tile, t);
+  }
+  if (gen !== generation) return;
+  for (const id of tiles) {
+    const t = cache.get(carrier + '/' + id), b = bounds(id);
+    if (!t.fcc && !t.cells.length) continue;
+    L.imageOverlay(tileImage(t), [[b.s, b.w], [b.n, b.e]], { opacity: 0.55, className: 'cells' }).addTo(layer);
+  }
+  statusEl.textContent = `${tiles.length} tiles`;
+}
+
+map.on('click', (e) => {
+  const cell = encode(e.latlng.lat, e.latlng.lng, 7), t = cache.get(carrierEl.value + '/' + cell.slice(0, 5));
+  if (!t) return;
+  const i = B32.indexOf(cell[5]) << 5 | B32.indexOf(cell[6]);
+  const bits = t.fcc ? Uint8Array.from(atob(t.fcc), (c) => c.charCodeAt(0)) : null;
+  const ev = t.cells.find((c) => c[0] === cell.slice(5));
+  const fcc = fccLevel(bits, i), { cls, p } = classify(fcc, ev);
+  L.popup().setLatLng(e.latlng).setContent(
+    `<b>${cell}</b>: ${cls}${p === null ? '' : ` (p = ${p.toFixed(2)})`}<br>` +
+    `FCC: ${fcc === null ? 'not imported' : fcc}<br>` +
+    `passes ${ev ? ev[1] : 0}, ok ${ev ? ev[2] : 0}, rtt ${ev && ev[3] !== null ? ev[3] + ' ms' : '-'}`,
+  ).openOn(map);
+});
+
+map.on('moveend', refresh);
+carrierEl.addEventListener('change', refresh);
+refresh();
+</script>
+</body>
+</html>

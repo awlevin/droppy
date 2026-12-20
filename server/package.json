@@ -1,0 +1,35 @@
+{
+  "name": "droppy-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "tsx watch src/node.ts",
+    "start": "tsx src/node.ts",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "migrate": "tsx scripts/migrate.ts",
+    "ingest:fcc": "node --disable-warning=ExperimentalWarning --import tsx scripts/ingest-fcc.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@hono/vercel": "^1.0.1",
+    "fflate": "^0.8.4",
+    "h3-js": "^4.5.0",
+    "hono": "^5.0.3",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}
