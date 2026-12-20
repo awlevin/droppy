@@ -64,8 +64,10 @@ private struct TripRow: View {
                 .foregroundStyle(.secondary)
             HStack(spacing: 14) {
                 Label(Phrasing.distance(trip.stats.distance, units: units), systemImage: "road.lanes")
-                Label("\(trip.stats.drops)", systemImage: "antenna.radiowaves.left.and.right.slash")
-                Label(Phrasing.duration(trip.stats.offlineSeconds), systemImage: "clock")
+                Label(Phrasing.duration((trip.endedAt ?? Date()).timeIntervalSince(trip.startedAt)), systemImage: "clock")
+                Label(trip.stats.drops == 0 ? "No drops"
+                        : "\(trip.stats.drops) · \(Phrasing.duration(trip.stats.offlineSeconds))",
+                      systemImage: "antenna.radiowaves.left.and.right.slash")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -107,8 +109,8 @@ struct TripDetailView: View {
                         stat("Distance", Phrasing.distance(trip.stats.distance, units: units))
                         stat("Duration", Phrasing.duration((trip.endedAt ?? Date()).timeIntervalSince(trip.startedAt)))
                         stat("Times signal dropped", "\(trip.stats.drops)")
-                        stat("Time without signal", Phrasing.duration(trip.stats.offlineSeconds))
-                        stat("Longest outage", Phrasing.duration(trip.stats.longestOutage))
+                        stat("Time without signal", trip.stats.drops == 0 ? "None" : Phrasing.duration(trip.stats.offlineSeconds))
+                        stat("Longest outage", trip.stats.drops == 0 ? "None" : Phrasing.duration(trip.stats.longestOutage))
                         stat("Readings", "\(trip.stats.samples)")
                     }
                     Text("Red dots are where a connection failed; amber where it was very slow.")
@@ -118,6 +120,7 @@ struct TripDetailView: View {
             }
             .padding()
         }
+        .background(Palette.background.ignoresSafeArea())
         .navigationTitle(trip?.destination ?? "Drive")
         .navigationBarTitleDisplayMode(.inline)
         .task {

@@ -657,8 +657,14 @@ final class DriveSession {
                                detail: "No signal for about \(Phrasing.duration(dur)) · starts \(Phrasing.distance(meters, units: units)) ahead",
                                countdownTo: speed >= 3 ? wallDate(in: secs) : nil)
         }
-        let clear = max(0, profile.end - progress)
-        let atEnd = route.map { profile.end >= $0.length - 1 } ?? false
+        // "Clear" only covers road we have data for; never present unknown as clear.
+        let unknownAhead = profile.distanceToUnknown(from: progress)
+        if let u = unknownAhead, u < 300 {
+            return DriveStatus(kind: .noRoute, headline: "Mapping this road",
+                               detail: "No coverage data here yet. This drive adds it, so next time you'll get warnings.")
+        }
+        let clear = max(0, min(profile.end, progress + (unknownAhead ?? .infinity)) - progress)
+        let atEnd = unknownAhead == nil && (route.map { profile.end >= $0.length - 1 } ?? false)
         let detail = speed >= 3
             ? "Clear for the next \(Phrasing.duration(clear / v))\(atEnd ? ", to your destination" : "")"
             : "Clear for the next \(Phrasing.distance(clear, units: units))"

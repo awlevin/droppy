@@ -68,23 +68,30 @@ final class DroppyUITests: XCTestCase {
 
         var timeline: [String] = []
         var lastKind = ""
+        var lastLabel = ""
         var sawOffline = false
         var checkedLockScreen = false
+        var banners: [String] = []
         let deadline = Date().addingTimeInterval(150)
 
         while Date() < deadline {
             let label = headline.exists ? headline.label : "(missing)"
             let kind = Self.kind(of: label)
+            if label != lastLabel {
+                lastLabel = label
+                print("DROPPY-UITEST headline: \(label)")
+            }
             if kind != lastKind {
                 lastKind = kind
                 timeline.append(label)
-                print("DROPPY-UITEST status[\(timeline.count)]: \(label)")
                 snap("drive-\(timeline.count)-\(kind)")
-                if kind == "approaching" || kind == "imminent" || (kind == "clear" && sawOffline) {
-                    // Foreground alerts show as banners; give one a moment to slide in.
-                    sleep(2)
-                    snap("drive-\(timeline.count)-\(kind)-banner")
-                }
+            }
+            // Foreground notifications show as banners over the app.
+            let banner = springboard.otherElements["NotificationShortLookView"].firstMatch
+            if banner.exists, banners.last != banner.label {
+                banners.append(banner.label)
+                print("DROPPY-UITEST banner: \(banner.label)")
+                snap("drive-banner-\(banners.count)")
             }
             if kind == "offline" {
                 sawOffline = true
@@ -104,6 +111,7 @@ final class DroppyUITests: XCTestCase {
         }
 
         print("DROPPY-UITEST timeline: \(timeline.joined(separator: " | "))")
+        print("DROPPY-UITEST banners: \(banners.joined(separator: " | "))")
         XCTAssertTrue(timeline.contains { Self.kind(of: $0) == "approaching" }, "Never warned about the dead zone: \(timeline)")
         XCTAssertTrue(sawOffline, "Never lost signal in the simulated dead zone: \(timeline)")
         XCTAssertEqual(lastKind, "clear", "Did not recover after the dead zone: \(timeline)")
@@ -163,6 +171,12 @@ final class DroppyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["idle.start"].waitForExistence(timeout: 5), "Ending the drive did not return to idle")
         app.tabBars.buttons["Trips"].tap()
         snap("real-route-trips")
+        let trip = app.cells.firstMatch
+        if trip.waitForExistence(timeout: 3) {
+            trip.tap()
+            sleep(2)
+            snap("real-route-trip-detail")
+        }
     }
 
     // MARK: - Helpers

@@ -33,7 +33,8 @@ struct CoverageMapView: View {
                 }
                 ForEach(Array(session.profile.slices.enumerated()), id: \.offset) { _, slice in
                     MapPolyline(coordinates: route.slice(from: slice.start, to: slice.end).map(\.clLocation))
-                        .stroke(Palette.color(for: slice.state), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .stroke(slice.state == .unknown ? Color.white.opacity(0.55) : Palette.color(for: slice.state),
+                                style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 }
                 // Beyond the prediction horizon.
                 if session.profile.end < route.length {
