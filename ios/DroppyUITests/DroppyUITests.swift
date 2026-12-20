@@ -85,6 +85,7 @@ final class DroppyUITests: XCTestCase {
             if kind != lastKind {
                 lastKind = kind
                 timeline.append(label)
+                usleep(500_000) // let the card's color transition finish
                 snap("drive-\(timeline.count)-\(kind)")
             }
             // Warnings arrive as banners over the app; sample the screen while they're due.

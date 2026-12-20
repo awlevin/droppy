@@ -63,6 +63,9 @@ final class DriveSession {
     /// A destination we still need directions to (no fix or no signal yet). Retried
     /// as fixes arrive and when signal returns.
     private(set) var pendingDestination: SavedDestination?
+    /// End (route meters) of the predicted dead zone we're in or just left. Predictions
+    /// are approximate, so signal returning a little late is still "that zone".
+    private var recentZoneEnd: Double?
     private var lastRouteAttempt: Date?
     /// Bumped when coverage data changes, so maps can redraw.
     private(set) var coverageVersion = 0
@@ -251,6 +254,7 @@ final class DriveSession {
         routeError = nil
         pendingDestination = nil
         lastRouteAttempt = nil
+        recentZoneEnd = nil
         speedEstimator.reset()
         lastFailureAt = nil
         lastProfileBuild = nil
@@ -459,6 +463,9 @@ final class DriveSession {
         let horizon = min(90_000, max(25_000, speed * 50 * 60))
         let idx = index
         profile = CoverageProfile.build(route: route, from: progress, horizon: horizon) { idx.estimate(cell: $0) }
+        if let zone = profile.deadZones.first(where: { $0.start <= progress + 300 && $0.end > progress }) {
+            recentZoneEnd = zone.end
+        }
     }
 
     private func prefetch(force: Bool) {
@@ -636,6 +643,10 @@ final class DriveSession {
                                    countdownTo: wallDate(in: secs))
             }
             let since = offlineSince.map { Date().addingTimeInterval(-now().timeIntervalSince($0) / timeScale) }
+            if let end = recentZoneEnd, progress >= end, progress - end < 2_000 {
+                return DriveStatus(kind: .inZone, headline: "No signal",
+                                   detail: "Should be back any moment", countUpFrom: since)
+            }
             return DriveStatus(kind: .offline, headline: "No signal",
                                detail: route == nil ? "Mapping this dead zone as you drive" : "Not on the map yet. Mapping it now.",
                                countUpFrom: since)
