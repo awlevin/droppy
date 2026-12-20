@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: DroppyCore (Linux)
+    runs-on: ubuntu-latest
+    container: swift:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update -qq && apt-get install -y -qq libsqlite3-dev
+      - run: swift test --package-path DroppyCore
+
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  ios:
+    name: iOS app (simulator build + UI tests)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          command -v xcbeautify || brew install xcbeautify
+
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Pick and boot simulator
+        run: |
+          UDID=$(python3 .github/scripts/pick-simulator.py)
+          echo "SIM=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project ios/Droppy.xcodeproj -scheme Droppy \
+            -destination "id=$SIM" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build.log | xcbeautify --renderer github-actions
+
+      - name: UI tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project ios/Droppy.xcodeproj -scheme Droppy \
+            -destination "id=$SIM" -derivedDataPath build \
+            -resultBundlePath results/UITests.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee test.log | xcbeautify --renderer github-actions
+
+      - name: Export screenshots
+        if: always()
+        run: |
+          if [ -d results/UITests.xcresult ]; then
+            python3 .github/scripts/export-screenshots.py results/UITests.xcresult screenshots
+          fi
+          grep "DROPPY-UITEST" test.log > uitest-trace.txt || true
+          xcrun simctl spawn "$SIM" log show --last 30m --style compact \
+            --predicate 'process == "Droppy"' > droppy-device.log 2>/dev/null || true
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ui-results
+          retention-days: 14
+          path: |
+            screenshots
+            uitest-trace.txt
+            build.log
+            test.log
+            droppy-device.log

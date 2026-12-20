@@ -1,0 +1,107 @@
+# XcodeGen spec. CI runs `xcodegen generate` to produce Droppy.xcodeproj.
+name: Droppy
+options:
+  bundleIdPrefix: com.awlevin
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # Set at build time (CI variable DROPPY_SERVER_URL). Empty = no server:
+    # the app still works with its own data, it just doesn't share or download.
+    DROPPY_SERVER_URL: ""
+packages:
+  DroppyCore:
+    path: ../DroppyCore
+targets:
+  Droppy:
+    type: application
+    platform: iOS
+    sources:
+      - path: Droppy
+      - path: Shared
+    dependencies:
+      - package: DroppyCore
+        product: DroppyCore
+      - package: DroppyCore
+        product: DroppyStore
+      - target: DroppyWidgets
+    entitlements:
+      path: Droppy/Droppy.entitlements
+      properties:
+        com.apple.developer.usernotifications.time-sensitive: true
+    info:
+      path: Droppy/Info.plist
+      properties:
+        CFBundleDisplayName: Droppy
+        LSApplicationCategoryType: public.app-category.navigation
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIBackgroundModes:
+          - location
+          - audio
+        NSLocationWhenInUseUsageDescription: Droppy uses your location during a drive to warn you before you lose signal and to map where coverage drops.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Droppy uses your location during a drive, including in the background, to warn you before you lose signal and to map where coverage drops.
+        NSSupportsLiveActivities: true
+        ITSAppUsesNonExemptEncryption: false
+        DroppyServerURL: $(DROPPY_SERVER_URL)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.awlevin.droppy
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  DroppyWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: DroppyWidgets
+      - path: Shared
+    dependencies:
+      - package: DroppyCore
+        product: DroppyCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: DroppyWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Droppy
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.awlevin.droppy.widgets
+  DroppyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: DroppyUITests
+    dependencies:
+      - target: Droppy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.awlevin.droppy.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Droppy
+schemes:
+  Droppy:
+    build:
+      targets:
+        Droppy: all
+        DroppyUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - DroppyUITests
+    archive:
+      config: Release
