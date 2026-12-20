@@ -26,12 +26,15 @@ struct APIClient {
         return URLSession(configuration: config)
     }()
 
-    static let appIdentifier: String = {
+    /// "0.1.0 (12)"
+    static let versionLabel: String = {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "0"
         let build = info?["CFBundleVersion"] as? String ?? "0"
-        return "droppy-ios/\(version) (\(build))"
+        return "\(version) (\(build))"
     }()
+
+    static let appIdentifier = "droppy-ios/\(versionLabel)"
 
     private func url(_ path: String, query: [URLQueryItem] = []) throws -> URL {
         guard let baseURL else { throw APIError.notConfigured }

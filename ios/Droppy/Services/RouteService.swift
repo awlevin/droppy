@@ -39,9 +39,10 @@ final class RouteService {
         return item
     }
 
-    func route(to item: MKMapItem, name: String? = nil) async throws -> PlannedRoute {
+    func route(to item: MKMapItem, from origin: Coordinate? = nil, name: String? = nil) async throws -> PlannedRoute {
         let request = MKDirections.Request()
-        request.source = MKMapItem.forCurrentLocation()
+        request.source = origin.map { MKMapItem(placemark: MKPlacemark(coordinate: $0.clLocation)) }
+            ?? MKMapItem.forCurrentLocation()
         request.destination = item
         request.transportType = .automobile
         request.requestsAlternateRoutes = false
@@ -61,10 +62,10 @@ final class RouteService {
         )
     }
 
-    func route(to saved: SavedDestination) async throws -> PlannedRoute {
+    func route(to saved: SavedDestination, from origin: Coordinate? = nil) async throws -> PlannedRoute {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: saved.coordinate.clLocation))
         item.name = saved.name
-        return try await route(to: item, name: saved.name)
+        return try await route(to: item, from: origin, name: saved.name)
     }
 }
 

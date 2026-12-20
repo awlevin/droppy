@@ -14,7 +14,8 @@ struct DriveView: View {
                     IdleView()
                 }
             }
-            .background(Color(red: 0.04, green: 0.07, blue: 0.12).ignoresSafeArea())
+            .background(Palette.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }
@@ -24,8 +25,6 @@ struct DriveView: View {
 private struct IdleView: View {
     @Environment(AppModel.self) private var model
     @State private var showSearch = false
-    @State private var planning: String?
-    @State private var error: String?
 
     var body: some View {
         ScrollView {
@@ -85,16 +84,6 @@ private struct IdleView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
-                if let planning {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Planning route to \(planning)…")
-                    }
-                }
-                if let error {
-                    Text(error).font(.footnote).foregroundStyle(Palette.spotty)
-                }
-
                 if let totals = model.totals, totals.trips > 0 {
                     HStack(spacing: 12) {
                         statTile("\(totals.trips)", "drives")
@@ -140,30 +129,16 @@ private struct IdleView: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
     }
 
+    /// Starts driving right away; the route is planned in the background (and retried
+    /// if there's no position or signal yet), so nobody waits at the wheel.
     private func go(to d: SavedDestination) async {
-        planning = d.name
-        error = nil
-        defer { planning = nil }
-        do {
-            let planned = try await model.routes.route(to: d)
-            await model.startDrive(planned: planned, destination: d)
-        } catch {
-            self.error = "Couldn't plan a route to \(d.name). Starting without one."
-            await model.startDrive()
-        }
+        model.settings.remember(d)
+        await model.startDrive(destination: d)
     }
 
     private func go(to item: MKMapItem) async {
-        planning = item.name ?? "destination"
-        error = nil
-        defer { planning = nil }
-        do {
-            let planned = try await model.routes.route(to: item)
-            await model.startDrive(planned: planned)
-        } catch {
-            self.error = "Couldn't plan that route. Starting without one."
-            await model.startDrive()
-        }
+        let c = item.placemark.coordinate
+        await go(to: SavedDestination(name: item.name ?? "Destination", latitude: c.latitude, longitude: c.longitude))
     }
 }
 
@@ -207,10 +182,10 @@ private struct ActiveDriveView: View {
 
     private func destinationBar(_ session: DriveSession) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: session.route == nil ? "location.circle" : "flag.checkered")
+            Image(systemName: session.route == nil && session.pendingDestination == nil ? "location.circle" : "flag.checkered")
                 .foregroundStyle(Palette.accent)
             VStack(alignment: .leading, spacing: 1) {
-                Text(session.routeSource.label ?? "No destination")
+                Text(session.routeSource.label ?? session.pendingDestination?.name ?? "No destination")
                     .font(.headline)
                     .lineLimit(1)
                 if session.isRouting {
@@ -225,7 +200,7 @@ private struct ActiveDriveView: View {
             }
             Spacer()
             if !session.isDemo {
-                Button(session.route == nil ? "Set" : "Change") { showSearch = true }
+                Button(session.route == nil && session.pendingDestination == nil ? "Set" : "Change") { showSearch = true }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("drive.destination")
             }

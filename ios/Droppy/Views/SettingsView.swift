@@ -99,12 +99,14 @@ struct SettingsView: View {
                 }
 
                 Section("About") {
-                    LabeledContent("Version", value: APIClient.appIdentifier)
+                    LabeledContent("Version", value: APIClient.versionLabel)
                     Text("Tip: say “Hey Siri, start Droppy” to begin a drive hands-free.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Palette.background.ignoresSafeArea())
             .navigationTitle("Settings")
             .onChange(of: settings.carrier) { _, _ in model.carrierChanged() }
             .task { await model.refreshTotals() }

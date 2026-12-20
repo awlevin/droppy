@@ -30,7 +30,7 @@ struct OnboardingView: View {
             .padding(.bottom, 24)
             .accessibilityIdentifier("onboarding.continue")
         }
-        .background(Color(red: 0.04, green: 0.07, blue: 0.12).ignoresSafeArea())
+        .background(Palette.background.ignoresSafeArea())
         .onAppear {
             locationStatus = model.gps.authorization
             model.gps.onAuthorizationChange = { locationStatus = $0 }

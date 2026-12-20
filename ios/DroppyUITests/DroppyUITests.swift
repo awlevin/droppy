@@ -92,8 +92,9 @@ final class DroppyUITests: XCTestCase {
                     checkedLockScreen = true
                     sleep(2)
                     XCUIDevice.shared.press(.home)
-                    sleep(2)
+                    sleep(4)
                     snap("drive-home-screen-live-activity")
+                    captureLockScreen("drive-lock-screen-live-activity")
                     app.activate()
                     _ = headline.waitForExistence(timeout: 5)
                 }
@@ -140,12 +141,15 @@ final class DroppyUITests: XCTestCase {
         acceptSystemAlerts(timeout: 6)
 
         let headline = element(app, "status.headline")
-        XCTAssertTrue(headline.waitForExistence(timeout: 40), "Choosing a destination did not start a drive")
-        sleep(6)
-        acceptSystemAlerts(timeout: 1)
-        print("DROPPY-UITEST real route status: \(headline.label)")
+        XCTAssertTrue(headline.waitForExistence(timeout: 20), "Choosing a destination did not start a drive")
+        snap("real-route-0-started")
+        acceptSystemAlerts(timeout: 2)
+        let planned = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' to go'")).firstMatch
+        XCTAssertTrue(planned.waitForExistence(timeout: 45), "No route was planned to the chosen destination")
+        sleep(4)
+        print("DROPPY-UITEST real route status: \(headline.label) / \(planned.exists ? planned.label : "-")")
         snap("real-route-1")
-        sleep(8)
+        sleep(6)
         snap("real-route-2")
 
         let stop = app.buttons["drive.stop"]
@@ -191,6 +195,21 @@ final class DroppyUITests: XCTestCase {
             }
             wait = 1.5
         }
+    }
+
+    /// Locks the simulator to photograph the Lock Screen Live Activity, then unlocks.
+    /// Uses XCUIDevice's lock button, which isn't public API; skipped if unavailable.
+    private func captureLockScreen(_ name: String) {
+        let device = XCUIDevice.shared
+        let lock = NSSelectorFromString("pressLockButton")
+        guard device.responds(to: lock) else { return }
+        device.perform(lock)
+        sleep(2)
+        device.press(.home) // wakes the screen without unlocking
+        sleep(2)
+        snap(name)
+        springboard.swipeUp() // no passcode in the simulator
+        sleep(1)
     }
 
     private func snap(_ name: String) {

@@ -6,7 +6,7 @@ import SwiftUI
 /// near the driver.
 struct CoverageMapView: View {
     @Environment(AppModel.self) private var model
-    @State private var camera: MapCameraPosition = .automatic
+    @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var following = true
     @State private var cells: [CellOverlay] = []
     @State private var lastCellRefresh: (Date, Coordinate)?
@@ -26,7 +26,11 @@ struct CoverageMapView: View {
                     MapPolyline(coordinates: route.slice(from: max(0, session.progress - 30_000), to: session.progress).map(\.clLocation))
                         .stroke(.gray.opacity(0.5), lineWidth: 4)
                 }
-                // Ahead: colored by prediction.
+                // Ahead: colored by prediction, on a dark casing so it reads over terrain.
+                if let first = session.profile.slices.first, let last = session.profile.slices.last {
+                    MapPolyline(coordinates: route.slice(from: first.start, to: last.end).map(\.clLocation))
+                        .stroke(.black.opacity(0.55), style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                }
                 ForEach(Array(session.profile.slices.enumerated()), id: \.offset) { _, slice in
                     MapPolyline(coordinates: route.slice(from: slice.start, to: slice.end).map(\.clLocation))
                         .stroke(Palette.color(for: slice.state), style: StrokeStyle(lineWidth: 6, lineCap: .round))

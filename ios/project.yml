@@ -52,6 +52,8 @@ targets:
           - audio
         NSLocationWhenInUseUsageDescription: Droppy uses your location during a drive to warn you before you lose signal and to map where coverage drops.
         NSLocationAlwaysAndWhenInUseUsageDescription: Droppy uses your location during a drive, including in the background, to warn you before you lose signal and to map where coverage drops.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
         DroppyServerURL: $(DROPPY_SERVER_URL)
@@ -75,6 +77,8 @@ targets:
       path: DroppyWidgets/Info.plist
       properties:
         CFBundleDisplayName: Droppy
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

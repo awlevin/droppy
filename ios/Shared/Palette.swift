@@ -8,6 +8,7 @@ enum Palette {
     static let dead = Color(red: 0.96, green: 0.30, blue: 0.30)
     static let unknown = Color.gray.opacity(0.45)
     static let accent = Color(red: 0.20, green: 0.78, blue: 0.89)
+    static let background = Color(red: 0.04, green: 0.07, blue: 0.12)
 
     static func color(for state: CoverageState) -> Color {
         switch state {

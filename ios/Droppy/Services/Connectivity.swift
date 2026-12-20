@@ -80,7 +80,11 @@ final class CellularConnectivity: ConnectivityProvider {
 
     func start() {
         guard monitor == nil else { return }
+        #if targetEnvironment(simulator)
+        let m = NWPathMonitor() // no cellular radio in the simulator
+        #else
         let m = NWPathMonitor(requiredInterfaceType: .cellular)
+        #endif
         m.pathUpdateHandler = { [weak self] nwPath in
             let denied = nwPath.status == .unsatisfied && nwPath.unsatisfiedReason == .cellularDenied
             let p = CellularPath(isAvailable: nwPath.status == .satisfied, isDenied: denied)
@@ -103,14 +107,16 @@ final class CellularConnectivity: ConnectivityProvider {
         let host = self.host, port = self.port, timeout = self.timeout, queue = self.queue
         return await withCheckedContinuation { continuation in
             let params = NWParameters.tcp
+            #if !targetEnvironment(simulator)
             params.requiredInterfaceType = .cellular
+            #endif
             params.prohibitExpensivePaths = false
             params.prohibitConstrainedPaths = false
             let connection = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 443,
                                           using: params)
             let once = OnceFlag()
             let started = DispatchTime.now()
-            func finish(_ result: ProbeResult) {
+            @Sendable func finish(_ result: ProbeResult) {
                 guard once.claim() else { return }
                 connection.stateUpdateHandler = nil
                 connection.cancel()

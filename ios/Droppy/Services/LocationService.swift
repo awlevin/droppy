@@ -29,6 +29,8 @@ final class LocationService: NSObject, LocationSource, CLLocationManagerDelegate
 
     private let manager = CLLocationManager()
     private(set) var lastKnown: CLLocation?
+    /// A drive asked for updates; begin as soon as permission is granted.
+    private var wantsUpdates = false
 
     override init() {
         super.init()
@@ -54,10 +56,15 @@ final class LocationService: NSObject, LocationSource, CLLocationManagerDelegate
     }
 
     func start() {
+        wantsUpdates = true
         guard isAuthorized else {
             requestWhenInUse()
             return
         }
+        beginUpdates()
+    }
+
+    private func beginUpdates() {
         // Requires the "location" background mode. With When-In-Use permission,
         // updates continue in the background because the drive started in the
         // foreground; iOS shows the blue location pill.
@@ -67,6 +74,7 @@ final class LocationService: NSObject, LocationSource, CLLocationManagerDelegate
     }
 
     func stop() {
+        wantsUpdates = false
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
     }
@@ -86,7 +94,10 @@ final class LocationService: NSObject, LocationSource, CLLocationManagerDelegate
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
-        Task { @MainActor in self.onAuthorizationChange?(status) }
+        Task { @MainActor in
+            if self.wantsUpdates && self.isAuthorized { self.beginUpdates() }
+            self.onAuthorizationChange?(status)
+        }
     }
 
     nonisolated static func fix(from l: CLLocation) -> LocationFix {

@@ -60,6 +60,10 @@ final class DriveSession {
     private(set) var lastAlertAt: Date?
     private(set) var isRouting = false
     private(set) var routeError: String?
+    /// A destination we still need directions to (no fix or no signal yet). Retried
+    /// as fixes arrive and when signal returns.
+    private(set) var pendingDestination: SavedDestination?
+    private var lastRouteAttempt: Date?
     /// Bumped when coverage data changes, so maps can redraw.
     private(set) var coverageVersion = 0
 
@@ -149,11 +153,16 @@ final class DriveSession {
         let startPoint = gps.lastKnown.map { LocationService.fix(from: $0).coordinate }
         needsTripStart = startPoint == nil
         try? await store.startTrip(TripRecord(id: id, carrier: settings.carrier, startedAt: Date(),
-                                              destination: planned?.destinationName,
+                                              destination: planned?.destinationName ?? destination?.name,
                                               start: startPoint ?? Coordinate(latitude: 0, longitude: 0)))
         learnedTrips = (try? await store.learnedTrips()) ?? []
-        if let planned { apply(planned, destination: destination) }
+        if let planned {
+            apply(planned, destination: destination)
+        } else if let destination {
+            pendingDestination = destination
+        }
         begin()
+        if planned == nil, let destination { Task { await navigate(to: destination) } }
     }
 
     /// The scripted Denver -> Telluride demo. Nothing it records is saved or shared.
@@ -240,6 +249,8 @@ final class DriveSession {
         lastAlert = nil
         lastAlertAt = nil
         routeError = nil
+        pendingDestination = nil
+        lastRouteAttempt = nil
         speedEstimator.reset()
         lastFailureAt = nil
         lastProfileBuild = nil
@@ -264,6 +275,7 @@ final class DriveSession {
                                                             latitude: planned.destination.latitude,
                                                             longitude: planned.destination.longitude)
         routeError = nil
+        pendingDestination = nil
         offRouteSince = nil
         progress = lastFix.flatMap { planned.path.project($0.coordinate)?.distanceAlong } ?? 0
         if let d = self.destination { settings.remember(d) }
@@ -276,30 +288,39 @@ final class DriveSession {
         updateLiveActivity()
     }
 
-    /// Plans a route to `saved` and applies it.
+    /// Plans a route to `saved` and applies it. On failure (no position or no signal
+    /// yet) the destination stays pending and is retried.
     func navigate(to saved: SavedDestination) async {
+        guard isActive, !isDemo else { return }
+        pendingDestination = saved
+        lastRouteAttempt = Date()
         isRouting = true
         defer { isRouting = false }
+        let origin = lastFix?.coordinate ?? gps.lastKnown.map { LocationService.fix(from: $0).coordinate }
         do {
-            apply(try await routes.route(to: saved), destination: saved)
+            let planned = try await routes.route(to: saved, from: origin)
+            guard isActive, pendingDestination == saved else { return } // stopped, or picked another place
+            apply(planned, destination: saved)
         } catch {
-            routeError = "Couldn't get directions to \(saved.name). \(isOnline ? "" : "No signal right now.")"
+            guard isActive, pendingDestination == saved else { return }
+            routeError = isOnline ? "Couldn't get directions yet. Trying again shortly." : "Waiting for signal to plan the route."
         }
     }
 
     func navigate(to item: MKMapItem) async {
-        isRouting = true
-        defer { isRouting = false }
-        do {
-            let planned = try await routes.route(to: item)
-            apply(planned)
-        } catch {
-            routeError = "Couldn't get directions. \(isOnline ? "Try another destination." : "No signal right now.")"
-        }
+        let c = item.placemark.coordinate
+        await navigate(to: SavedDestination(name: item.name ?? "Destination", latitude: c.latitude, longitude: c.longitude))
+    }
+
+    private func retryPendingRoute(force: Bool = false) {
+        guard let pending = pendingDestination, !isRouting, isOnline || force else { return }
+        if !force, let last = lastRouteAttempt, Date().timeIntervalSince(last) < 15 { return }
+        Task { await navigate(to: pending) }
     }
 
     func clearRoute() {
         guard !isDemo else { return }
+        pendingDestination = nil
         route = nil
         routeSource = .none
         routeETA = nil
@@ -322,6 +343,7 @@ final class DriveSession {
                 if d / dt < 70 { stats.distance += d } // ignore GPS jumps
             }
         }
+        let isFirstFix = lastFix == nil
         lastFix = fix
         if let s = fix.speed ?? derivedSpeed { speedEstimator.add(speed: s, at: fix.timestamp) }
         speed = speedEstimator.value
@@ -333,6 +355,7 @@ final class DriveSession {
         }
         recordBreadcrumb(fix)
         updateRouteProgress(fix)
+        retryPendingRoute(force: isFirstFix)
         if route == nil { tryLearnedRoute(fix) }
         rebuildProfile(force: false)
         evaluateAlerts()
@@ -383,8 +406,11 @@ final class DriveSession {
                 lastReroute = t
                 Task { await navigate(to: destination) }
             } else if t.timeIntervalSince(since) > 120 {
-                // Can't reroute (no signal): stop predicting from a route we're not on.
+                // Can't reroute (no signal): stop predicting from a route we're not on,
+                // and re-plan once signal is back.
+                let target = destination
                 clearRoute()
+                pendingDestination = target
                 routeError = "You left the planned route. Warnings resume when it can be re-planned."
             }
         case .none, .demo:
@@ -537,7 +563,7 @@ final class DriveSession {
         if persist {
             let share = settings.shareData
             Task {
-                try? await store.insert(sample)
+                _ = try? await store.insert(sample)
                 if !share { try? await store.mark([sample.id], as: .localOnly) }
             }
         }
@@ -563,6 +589,7 @@ final class DriveSession {
             offlineSince = nil
         }
         if let alert = planner.connectivityChanged(isOnline: online, at: t) { deliver(alert) }
+        if online { retryPendingRoute() }
         updateLiveActivity()
     }
 

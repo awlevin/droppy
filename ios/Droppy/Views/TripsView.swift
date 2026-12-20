@@ -29,6 +29,8 @@ struct TripsView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Palette.background.ignoresSafeArea())
             .navigationTitle("Trips")
             .navigationDestination(for: UUID.self) { id in
                 TripDetailView(tripId: id)
