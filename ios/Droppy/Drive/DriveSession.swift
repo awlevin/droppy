@@ -356,6 +356,8 @@ final class DriveSession {
         recordBreadcrumb(fix)
         updateRouteProgress(fix)
         retryPendingRoute(force: isFirstFix)
+        // The loop's opening probe usually runs before GPS has a fix; take one now.
+        if isFirstFix { Task { await takeProbe(trigger: .scheduled) } }
         if route == nil { tryLearnedRoute(fix) }
         rebuildProfile(force: false)
         evaluateAlerts()

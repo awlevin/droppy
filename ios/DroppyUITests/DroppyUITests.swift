@@ -71,7 +71,8 @@ final class DroppyUITests: XCTestCase {
         var lastLabel = ""
         var sawOffline = false
         var checkedLockScreen = false
-        var banners: [String] = []
+        var periodic = 0
+        var lastPeriodic = Date.distantPast
         let deadline = Date().addingTimeInterval(150)
 
         while Date() < deadline {
@@ -86,12 +87,11 @@ final class DroppyUITests: XCTestCase {
                 timeline.append(label)
                 snap("drive-\(timeline.count)-\(kind)")
             }
-            // Foreground notifications show as banners over the app.
-            let banner = springboard.otherElements["NotificationShortLookView"].firstMatch
-            if banner.exists, banners.last != banner.label {
-                banners.append(banner.label)
-                print("DROPPY-UITEST banner: \(banner.label)")
-                snap("drive-banner-\(banners.count)")
+            // Warnings arrive as banners over the app; sample the screen while they're due.
+            if kind != "clear" || sawOffline, periodic < 14, Date().timeIntervalSince(lastPeriodic) >= 3 {
+                periodic += 1
+                lastPeriodic = Date()
+                snap("drive-t\(periodic)-\(kind)")
             }
             if kind == "offline" {
                 sawOffline = true
@@ -111,7 +111,6 @@ final class DroppyUITests: XCTestCase {
         }
 
         print("DROPPY-UITEST timeline: \(timeline.joined(separator: " | "))")
-        print("DROPPY-UITEST banners: \(banners.joined(separator: " | "))")
         XCTAssertTrue(timeline.contains { Self.kind(of: $0) == "approaching" }, "Never warned about the dead zone: \(timeline)")
         XCTAssertTrue(sawOffline, "Never lost signal in the simulated dead zone: \(timeline)")
         XCTAssertEqual(lastKind, "clear", "Did not recover after the dead zone: \(timeline)")
